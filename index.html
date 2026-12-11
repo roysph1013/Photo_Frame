@@ -291,7 +291,7 @@ const builtinImgs = {};
 /* 同一品牌的內建款式：[設定值, 顯示名稱, 對應的內建圖] */
 const VARIANTS = {
   sony: [['alpha','SONY α','sonya'], ['plain','SONY','sony']],
-  nikon: [['plain','Nikon','nikon'], ['box','黃色方標','nikon_box']],
+  nikon: [['box','黃色方標','nikon_box'], ['plain','Nikon','nikon']],
   fujifilm: [['modern','FUJIFILM','fuji_modern'], ['emblem','Fuji 紅金圓徽','fuji_emblem'], ['line','Fuji 線稿圓徽','fuji_line'], ['green','綠色盒標','fuji_green'], ['green2','綠白斜紋','fuji_green2']]
 };
 const variantOf = k => { const v = VARIANTS[k]; if (!v) return k; const sel = (S.logoVariant||{})[k] || v[0][0]; return (v.find(x=>x[0]===sel) || v[0])[2]; };
@@ -1160,7 +1160,7 @@ function render(){
 }
 
 /* ---------- 介面 ---------- */
-const APP_VER = 'v38';
+const APP_VER = 'v39';
 let tab = 'tpl', logoOpts = false, group = null, infoKey = 'model';
 const IC = d => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const GROUPS = {

@@ -306,7 +306,7 @@ const detectBrand = make => { const m=(make||'').toLowerCase(); const b=BRANDS.f
 /* ---------- 設定 ---------- */
 const DEF = {
   tpl:'bar4', ratio:'orig', bg:'#ffffff', border:5, barScale:1, radius:0, shadow:false,
-  textScale:1, photoScale:1, font:'Jost', weight:'regular', quality:0.92, focalMode:'actual', dateFmt:'full',
+  textScale:1, photoScale:1, font:'Jost', weight:'regular', quality:0.92, focalMode:'equiv', dateFmt:'full',
   spacing:1, logoScale:1,
   textShadow:true, logoShadow:'follow', logoVariant:{}, favs:[], presets:[], modelName:'friendly', keepExif:true, keepGps:false, outSize:'orig', outFmt:'jpg', author:'', authorPrefix:'by', quote:'', quoteBy:'', logoColor:'auto',
   show:{logo:true,model:true,lens:false,focal:true,fnum:true,shutter:true,iso:true,date:true,location:true,author:true,quote:true}
@@ -314,6 +314,7 @@ const DEF = {
 let S = JSON.parse(JSON.stringify(DEF));
 try { const saved = JSON.parse(localStorage.getItem('exif-frame-settings')||'null'); if (saved) { S = Object.assign(S, saved); S.show = Object.assign({}, DEF.show, saved.show||{}); if (saved.spacing === undefined && saved.lineGap) S.spacing = saved.lineGap; } } catch(e){}
 ['offX','offY','padScale','lineGap','gapScale'].forEach(k=>delete S[k]); // v33 起不再使用
+if (!S.focalV42){ S.focalMode = 'equiv'; S.focalV42 = 1; } // v42 起焦段預設改為等效，舊設定也換一次
 const save = () => { try { localStorage.setItem('exif-frame-settings', JSON.stringify(S)); } catch(e){} histPush(); };
 /* 復原／重做：記錄整體設定＋目前照片的個別設定 */
 const H = { stack:[], pos:-1, lock:false, t:0 };
@@ -1163,7 +1164,7 @@ function render(){
 }
 
 /* ---------- 介面 ---------- */
-const APP_VER = 'v41';
+const APP_VER = 'v42';
 let tab = 'tpl', logoOpts = false, group = null, infoKey = 'model';
 const IC = d => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const GROUPS = {
@@ -1283,7 +1284,7 @@ function renderPanel(){
       else if (infoKey === 'quote') h += `<div class="row"><label for="quoteIn">引言</label><input type="text" id="quoteIn" value="${esc(S.quote)}" placeholder="灰條引言版型使用">${sw('quote')}</div><div class="row"><label for="quoteByIn">出處</label><input type="text" id="quoteByIn" value="${esc(S.quoteBy)}" placeholder="引言作者"></div>`;
       else {
         h += field(infoKey, lab[infoKey], ph[infoKey]);
-        if (infoKey === 'focal') h += chips('focalMode', [['actual','實際焦段'],['equiv','等效 35mm']], S.focalMode);
+        if (infoKey === 'focal') h += chips('focalMode', [['equiv','等效 35mm'],['actual','實際焦段']], S.focalMode);
         if (infoKey === 'date') h += chips('dateFmt', [['full','2026.10.18 20:40'],['date','2026.10.18'],['slash','2026/10/18 20:40']], S.dateFmt);
         if (infoKey === 'model') h += chips('modelName', [['friendly','易讀名稱'],['raw','原始型號']], S.modelName||'friendly');
         if (infoKey === 'location'){

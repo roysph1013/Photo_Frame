@@ -60,8 +60,8 @@
 - 每張照片各自的設定：`data`（文字欄位）、`adj`（調色）、`zoom/panX/panY`（裁切）、`brandKey`。其餘為全域。
 - 版型定義在 `TPL`，每個版型回傳 `{W,H,photo(),info()}`；比例固定時外框不變、照片自動裁切。
 - Logo 大小：`opticalScale(aspect) = 1.18 * aspect^-0.36`，再乘 `BUILTIN[x].weight` 個別修正
-  （GR 0.78、SONY 純字 0.9、富士圓徽與盒標 1.15）。新增 Logo 時視覺上要與其他品牌一致。
-- 內建 Logo：`BUILTIN`（light／dark，Apple 另有 gray、color）；多款式品牌用 `VARIANTS`（SONY：α／純字；富士 5 款）。
+  （GR 0.78、SONY 純字 0.9、Canon 0.88、富士圓徽與盒標 1.15）。新增 Logo 時視覺上要與其他品牌一致。
+- 內建 Logo：`BUILTIN`（light／dark，Apple、Canon 另有 gray、color；`colorHex` 讓「彩色」圓點顯示品牌色，`colorName` 改名稱，如 Canon「紅色」）；多款式品牌用 `VARIANTS`（SONY：α／純字；富士 5 款）。
 - 相機型號易讀名稱：`friendlyModel()`（ILCE-6700→α6700、ZV-E10M2→ZV-E10 II 等）。
 - 輸出：`exportBlob()` → 依尺寸縮放 → `withExif()` 把原始 EXIF 寫回（方向設 1、移除 IFD1 縮圖、GPS 依設定清空）。
 - HEIC：先用瀏覽器原生解碼，失敗才載入 heic2any；HEIC 的 EXIF 用 exifr 讀（皆從 cdn.jsdelivr.net）。

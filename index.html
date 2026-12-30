@@ -70,6 +70,8 @@ button{-webkit-user-select:none;user-select:none}
 .seg::-webkit-scrollbar{display:none}
 .tab{flex:1 0 auto;background:none;border:0;border-radius:8px;padding:7px 12px;font-size:14px;color:var(--fg);cursor:pointer;white-space:nowrap}
 .tab.on{background:var(--fill3);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.btn.act{height:40px;padding:0 14px}
+.btn.act.primary{padding:0 22px}
 .tabtitle{flex:1;font-size:15px;font-weight:600}
 .done{flex:0 0 auto;width:40px;height:40px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 
@@ -449,8 +451,8 @@ function loadImg(src){ return new Promise((res,rej)=>{ const i=new Image(); i.on
 let sampleMode = false, onboarded = false; // 引導畫面只在第一次出現，之後直接顯示範例照片
 try { onboarded = localStorage.getItem('pf-onboarded') === '1' || !!localStorage.getItem('exif-frame-settings'); } catch(e){} // 已經用過（有存過設定）的人也算看過
 async function addFiles(files){
-  files = files.filter(f => /^image\//.test(f.type) || isHeic(f));
-  if (!files.length) return;
+  files = files.filter(f => /^image\//.test(f.type) || isHeic(f) || /\.(jpe?g|png|webp|avif)$/i.test(f.name));
+  if (!files.length) return toast('請選擇照片檔');
   if (photos.length === 1 && photos[0].sample) photos = [];
   const first = photos.length;
   let fails = 0;
@@ -1215,7 +1217,7 @@ function render(){
 }
 
 /* ---------- 介面 ---------- */
-const APP_VER = 'v44';
+const APP_VER = 'v45';
 let tab = 'tpl', logoOpts = false, group = null, infoKey = 'model';
 const IC = d => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const GROUPS = {
@@ -1259,10 +1261,12 @@ function renderTabs(){
   }
   const g = GROUPS[group];
   bar.hidden = true; tabs.hidden = false; pnl.hidden = false;
+  if (group === 'save'){ // 保存留在右下角（和第一層的保存同一個位置），關閉放左邊
+    tabs.innerHTML = `<button type="button" class="done x" data-done="1" style="margin-right:auto" aria-label="關閉">${ICO_X}</button><button type="button" class="btn act" data-act="share">分享</button>${photos.length > 1 ? `<button type="button" class="btn act" data-act="dlAll">全部保存 ${photos.length}</button>` : ''}<button type="button" class="btn act primary" data-act="dlOne">保存</button>`;
+    return;
+  }
   tabs.innerHTML = (g.tabs.length > 1 ? `<div class="seg" role="tablist">${g.tabs.map(([k,l])=>`<button type="button" role="tab" aria-selected="${k===tab}" class="tab${k===tab?' on':''}" data-tab="${k}">${l}</button>`).join('')}</div>` : `<span class="tabtitle">${g.name}</span>`)
-    + (group === 'save'
-      ? `<button type="button" class="done x" data-done="1" aria-label="關閉">${ICO_X}</button>`
-      : `<button type="button" class="done" data-done="1" aria-label="完成">${ICO_CHECK}</button>`);
+    + `<button type="button" class="done" data-done="1" aria-label="完成">${ICO_CHECK}</button>`;
 }
 function renderStrip(){
   const st = $('#strip');
@@ -1354,12 +1358,13 @@ function renderPanel(){
         + `<div class="row"><label>陰影</label><span class="spacer"></span><button type="button" class="sw" data-toggle="textShadow" aria-pressed="${S.textShadow!==false}" aria-label="文字陰影"></button></div>`;
       break;
     case 'out': {
-      const multi = photos.length > 1, hasGps = p.ex && p.ex.lat != null;
-      h = `<div class="acts"><button type="button" class="btn primary" data-act="dlOne">保存</button><button type="button" class="btn" data-act="share">分享</button>${multi?`<button type="button" class="btn" data-act="dlAll">全部保存（${photos.length}）</button>`:''}${CAN_DIR?`<button type="button" class="btn" data-act="pickDir">資料夾</button>`:''}</div>`
-        + `<div class="row"><label for="sizeR">大小</label><input type="range" id="sizeR" min="0" max="${SIZE_STOPS.length-1}" step="1" value="${sizeIdx()}"></div><div class="sizeinfo" id="sizeV">計算中…</div>`
+      const hasGps = p.ex && p.ex.lat != null;
+      h = `<div class="row"><label for="sizeR">大小</label><input type="range" id="sizeR" min="0" max="${SIZE_STOPS.length-1}" step="1" value="${sizeIdx()}"></div><div class="sizeinfo" id="sizeV">計算中…</div>`
         + `<div class="row"><label>格式</label>` + chips('outFmt', [['jpg','JPG'],['png','PNG']], S.outFmt||'jpg') + `</div>`
         + (`<div class="row"><label>EXIF</label><span class="spacer hint">保留拍攝資訊</span><button type="button" class="sw" data-toggle="keepExif" aria-pressed="${!!S.keepExif}" aria-label="保留拍攝資訊"></button></div>`)
-        + (S.keepExif && hasGps ? `<div class="row"><label>GPS</label><span class="spacer hint">保留拍攝地點座標</span><button type="button" class="sw" data-toggle="keepGps" aria-pressed="${!!S.keepGps}" aria-label="保留 GPS"></button></div>` : '');
+        + (S.keepExif && hasGps ? `<div class="row"><label>GPS</label><span class="spacer hint">保留拍攝地點座標</span><button type="button" class="sw" data-toggle="keepGps" aria-pressed="${!!S.keepGps}" aria-label="保留 GPS"></button></div>` : '')
+        + (CAN_DIR ? `<div class="row"><label>資料夾</label><span class="spacer hint">${dirHandle ? '存到 Frame 資料夾' : '第一次保存時選擇'}</span><button type="button" class="btn sm" data-act="pickDir">${dirHandle ? '更改' : '選擇'}</button></div>` : '');
+      renderTabs(); // 張數可能改變
       break; }
   }
   el.innerHTML = h;
@@ -1402,6 +1407,8 @@ function refreshAll(){ renderTabs(); renderStrip(); renderPanel(); render(); ren
 
 /* ---------- 事件 ---------- */
 $('#tabs').addEventListener('click', e=>{
+  const a = e.target.closest('[data-act]');
+  if (a){ const k = a.dataset.act; if (k === 'share') share(cur()); else download(k === 'dlAll' ? photos : [cur()]); return; }
   if (e.target.closest('[data-done]')){ group = null; renderTabs(); renderPanel(); return; }
   const b=e.target.closest('[data-tab]'); if(!b) return; tab=b.dataset.tab; lastTab[group]=tab; renderTabs(); renderPanel(); maybeTip();
 });
@@ -1420,6 +1427,17 @@ $('#strip').addEventListener('click', e=>{
     renderStrip(); renderPanel(); render(); histPush(); return;
   }
   const b=e.target.closest('[data-photo]'); if(!b) return; idx=+b.dataset.photo; renderStrip(); renderPanel(); render(); histPush(true); });
+/* Android 的相簿選擇器會把檔名換成編號、拿掉 GPS，改從「檔案」選；不能只限定 image/*，否則又會跳回相簿 */
+if (/Android/i.test(navigator.userAgent)){
+  $('#fileIn').accept = 'image/*,application/octet-stream';
+  if ('showOpenFilePicker' in window) document.querySelectorAll('label[for="fileIn"]').forEach(l=>l.addEventListener('click', async e=>{
+    e.preventDefault();
+    let hs; try { hs = await window.showOpenFilePicker({ id:'photos', startIn:'pictures', multiple:true }); }
+    catch(err){ if (!err || err.name !== 'AbortError') $('#fileIn').click(); return; }
+    const f = (await Promise.all(hs.map(h=>h.getFile().catch(()=>null)))).filter(Boolean);
+    if (f.length) addFiles(f); else toast('無法讀取照片');
+  }));
+}
 $('#fileIn').addEventListener('change', e=>{ const f=[...e.target.files]; e.target.value=''; if (f.length) addFiles(f); });
 
 const panel = $('#panel');
@@ -1463,8 +1481,6 @@ panel.addEventListener('click', async e=>{
   else if (act === 'resetCrop'){ Object.assign(p, {zoom:1,panX:0,panY:0}); S.photoScale = 1; save(); renderPanel(); render(); }
   else if (act === 'pickDir'){ await pickDir(); renderPanel(); }
   else if (act === 'locAll'){ photos.forEach(q=> q.data.location = p.data.location); toast('已套用到全部照片'); histPush(); }
-  else if (act === 'dlOne') download([p]);
-  else if (act === 'dlAll') download(photos);
   else if (act === 'gpsOne') fillGps([p]);
   else if (act === 'gpsAll') fillGps(photos);
   else if (act === 'presetSave'){ addPreset(nextPresetName(), styleOf()); renderPanel(); toast('已儲存目前樣式'); }
@@ -1483,7 +1499,6 @@ panel.addEventListener('click', async e=>{
     if (!d) return toast('樣式碼格式不正確');
     applyStyle(d); addPreset('匯入樣式', d); importOpen = false; renderPanel(); render(); toast('已套用並加入我的樣式');
   }
-  else if (act === 'share') share(p);
   else if (act === 'preview') preview(p);
 });
 function resetVal(r){
@@ -1780,7 +1795,7 @@ function helpHTML(){
   return `
     <p class="hlead">三個步驟就能完成：選照片、挑版型、保存。</p>
     <section><h4>開始</h4>
-      ${row(IC('<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9.5" r="1.5"/>'), '選照片', '點左上「選照片」，可以一次選多張。會自動讀取相機型號、焦段、光圈、快門、ISO 和拍攝時間，iPhone 的 HEIC 也可以。')}
+      ${row(IC('<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9.5" r="1.5"/>'), '選照片', '點左上「選照片」，可以一次選多張。會自動讀取相機型號、焦段、光圈、快門、ISO 和拍攝時間，iPhone 的 HEIC 也可以。Android 會從「檔案」選照片，才能保留原檔名與 GPS；相機照片通常在 DCIM 資料夾。')}
     </section>
     <section><h4>底部五個按鈕</h4>
       ${row(G.tpl.icon, '版型', '挑選相框樣式。點縮圖右上的星號加入最愛，會排在最前面。「我的樣式」可以存下整組設定，一鍵套用。')}

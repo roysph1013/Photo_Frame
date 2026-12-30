@@ -583,9 +583,42 @@ const scriptP = {};
 function loadScript(u){ return scriptP[u] || (scriptP[u] = new Promise((res, rej)=>{ const s = document.createElement('script'); s.src = u; s.onload = res; s.onerror = ()=>{ delete scriptP[u]; rej(new Error('load')); }; document.head.appendChild(s); })); }
 const pad2 = n => String(n).padStart(2,'0');
 const isHeic = f => /image\/hei[cf]/i.test(f.type) || /\.(heic|heif)$/i.test(f.name);
+/* 取出 HEIC 裡的原始 EXIF，包成 JPEG 的 APP1 區段，輸出時才能寫回 */
+function heicSeg(buf){
+  const v = new DataView(buf), str = o => String.fromCharCode(v.getUint8(o), v.getUint8(o+1), v.getUint8(o+2), v.getUint8(o+3));
+  const boxes = (o, end) => { const out = {}; while (o + 8 <= end){ let n = v.getUint32(o), h = 8; const k = str(o+4); if (n === 1){ n = Number(v.getBigUint64(o+8)); h = 16; } else if (n === 0) n = end - o; if (n < h) break; out[k] = out[k] || [o+h, Math.min(o+n, end)]; o += n; } return out; };
+  const uint = (o, n) => { let r = 0; for (let i=0; i<n; i++) r = r*256 + v.getUint8(o+i); return r; };
+  const meta = boxes(0, v.byteLength).meta; if (!meta) return null;
+  const m = boxes(meta[0]+4, meta[1]); if (!m.iinf || !m.iloc) return null;
+  /* iinf：找出 Exif 項目的編號 */
+  let id = -1, o = m.iinf[0] + (v.getUint8(m.iinf[0]) ? 8 : 6);
+  while (o + 16 <= m.iinf[1]){ const n = v.getUint32(o), ver = v.getUint8(o+8), w = ver >= 3 ? 4 : 2; if (n < 8) break; if (ver >= 2 && str(o+12+w+2) === 'Exif'){ id = uint(o+12, w); break; } o += n; }
+  if (id < 0) return null;
+  /* iloc：找出它在檔案裡的位置 */
+  o = m.iloc[0]; const ver = v.getUint8(o), a = v.getUint8(o+4), b = v.getUint8(o+5), offS = a>>4, lenS = a&15, baseS = b>>4, idxS = ver ? b&15 : 0, w = ver < 2 ? 2 : 4;
+  let cnt = uint(o+6, w); o += 6 + w;
+  while (cnt-- > 0){
+    const item = uint(o, w); o += w;
+    const method = ver ? v.getUint16(o) & 15 : 0; if (ver) o += 2;
+    o += 2; const base = uint(o, baseS); o += baseS;
+    const ext = v.getUint16(o); o += 2; const parts = [];
+    for (let i=0; i<ext; i++){ o += idxS; const st = uint(o, offS); o += offS; const ln = uint(o, lenS); o += lenS; parts.push([base+st, ln]); }
+    if (item !== id) continue;
+    if (method > 1 || (method === 1 && !m.idat)) return null;
+    const add = method === 1 ? m.idat[0] : 0, raw = new Uint8Array(parts.reduce((s,q)=>s+q[1], 0)); let p = 0;
+    for (const [st, ln] of parts){ raw.set(new Uint8Array(buf, st+add, ln), p); p += ln; }
+    const tiff = raw.subarray(4 + new DataView(raw.buffer).getUint32(0));
+    if (tiff.length < 8 || tiff.length > 65527 || (tiff[0] !== 0x49 && tiff[0] !== 0x4D)) return null;
+    const seg = new Uint8Array(tiff.length + 10), n = tiff.length + 8;
+    seg.set([0xFF,0xE1, n>>8, n&255, 0x45,0x78,0x69,0x66,0,0]); seg.set(tiff, 10);
+    return seg;
+  }
+  return null;
+}
 async function readMeta(f, buf){
   let ex = {}; try { ex = parseExif(buf); } catch(e){}
   if (Object.keys(ex).length || !(isHeic(f) || /image\/(tiff|webp|avif)/i.test(f.type))) return ex;
+  try { const seg = heicSeg(buf); if (seg){ ex = readTiff(new DataView(seg.buffer), 10); ex.seg = seg; return ex; } } catch(e){}
   try {
     await loadScript(CDN.exifr);
     const t = await window.exifr.parse(f, { tiff:true, exif:true, gps:true });
@@ -1164,7 +1197,7 @@ function render(){
 }
 
 /* ---------- 介面 ---------- */
-const APP_VER = 'v42';
+const APP_VER = 'v43';
 let tab = 'tpl', logoOpts = false, group = null, infoKey = 'model';
 const IC = d => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const GROUPS = {
@@ -1597,8 +1630,8 @@ async function exportBlob(p){
   const out = await withExif(blob, p); out._w = cv.width; out._h = cv.height;
   return out;
 }
-const outBase = p => (p.sample ? 'Sample' : p.name) + '_Frame';
-/* 不覆蓋：已存在就改成 _Frame_2、_Frame_3… */
+const outBase = p => (p.sample ? 'Sample' : p.name) + '_frame';
+/* 不覆蓋：已存在就改成 _frame_2、_frame_3… */
 async function uniqueInDir(base){
   for (let n=1; n<1000; n++){
     const name = base + (n>1 ? '_'+n : '') + ext();

@@ -64,7 +64,8 @@
 - 內建 Logo：`BUILTIN`（light／dark，Apple、Canon 另有 gray、color；`colorHex` 讓「彩色」圓點顯示品牌色，`colorName` 改名稱；`autoColor:true` 的品牌（Canon 紅）在「自動」時就用品牌色，不另列彩色選項）；多款式品牌用 `VARIANTS`（SONY：α／純字；Nikon：黃色方標（預設）／純字；三星：藍色橢圓（預設）／純字（自動＝藍色）；富士 5 款）；`fixed:true` 的圖（如 Nikon 黃色方標）不顯示顏色選項。
 - 相機型號易讀名稱：`friendlyModel()`（ILCE-6700→α6700、ZV-E10M2→ZV-E10 II 等）。
 - 輸出：`exportBlob()` → 依尺寸縮放 → `withExif()` 把原始 EXIF 寫回（方向設 1、移除 IFD1 縮圖、GPS 依設定清空）。
-- HEIC：先用瀏覽器原生解碼，失敗才載入 heic2any；HEIC 的 EXIF 用 exifr 讀（皆從 cdn.jsdelivr.net）。
+- HEIC：先用瀏覽器原生解碼，失敗才載入 heic2any；HEIC 的 EXIF 用 exifr 讀（皆從 cdn.jsdelivr.net），原始 EXIF 區塊由 `heicSeg()` 取出供輸出寫回。
+- 檔名：原檔名＋`_frame`，重複保存才加 `_2`、`_3`。
 - GPS 地名：OpenStreetMap Nominatim 反查，手動按鈕觸發，連續查詢間隔 1.1 秒。
 - 復原／重做：`histPush()` 記錄 `S` 與目前照片的個別設定；`save()` 會自動呼叫。
 

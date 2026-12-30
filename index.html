@@ -308,13 +308,14 @@ const DEF = {
   tpl:'bar4', ratio:'orig', bg:'#ffffff', border:5, barScale:1, radius:0, shadow:false,
   textScale:1, photoScale:1, font:'Jost', weight:'regular', quality:0.92, focalMode:'equiv', dateFmt:'full',
   spacing:1, logoScale:1,
-  textShadow:true, logoShadow:'follow', logoVariant:{}, favs:[], presets:[], modelName:'friendly', keepExif:true, keepGps:false, outSize:'orig', outFmt:'jpg', author:'', authorPrefix:'by', quote:'', quoteBy:'', logoColor:'auto',
+  textShadow:true, logoShadow:'follow', logoVariant:{}, favs:[], presets:[], modelName:'friendly', keepExif:true, keepGps:true, outSize:'orig', outFmt:'jpg', author:'', authorPrefix:'by', quote:'', quoteBy:'', logoColor:'auto',
   show:{logo:true,model:true,lens:false,focal:true,fnum:true,shutter:true,iso:true,date:true,location:true,author:true,quote:true}
 };
 let S = JSON.parse(JSON.stringify(DEF));
 try { const saved = JSON.parse(localStorage.getItem('exif-frame-settings')||'null'); if (saved) { S = Object.assign(S, saved); S.show = Object.assign({}, DEF.show, saved.show||{}); if (saved.spacing === undefined && saved.lineGap) S.spacing = saved.lineGap; } } catch(e){}
 ['offX','offY','padScale','lineGap','gapScale'].forEach(k=>delete S[k]); // v33 起不再使用
 if (!S.focalV42){ S.focalMode = 'equiv'; S.focalV42 = 1; } // v42 起焦段預設改為等效，舊設定也換一次
+if (!S.gpsV44){ S.keepGps = true; S.gpsV44 = 1; } // v44 起預設保留 GPS，舊設定也換一次
 const save = () => { try { localStorage.setItem('exif-frame-settings', JSON.stringify(S)); } catch(e){} histPush(); };
 /* 復原／重做：記錄整體設定＋目前照片的個別設定 */
 const H = { stack:[], pos:-1, lock:false, t:0 };
@@ -495,22 +496,39 @@ function friendlyModel(make, model){
 const modelText = ex => S.modelName === 'raw' ? String(ex.model||'').trim() : friendlyModel(ex.make, ex.model);
 
 /* ---------- 輸出時寫回原始 EXIF ---------- */
-function exifForOutput(seg, keepGps){
+function exifForOutput(seg, keepGps, w, h){
   const u = seg.slice(), v = new DataView(u.buffer), t = 10;
   const le = v.getUint16(t) === 0x4949, u16 = o => v.getUint16(o, le), u32 = o => v.getUint32(o, le);
   const ifd0 = t + u32(t+4), n = u16(ifd0);
   for (let i=0; i<n; i++){
     const e = ifd0 + 2 + i*12, tag = u16(e);
     if (tag === 0x0112) v.setUint16(e+8, 1, le);                                   // 方向：成品已轉正
-    if (tag === 0x8825 && !keepGps){ const g = t + u32(e+8); if (g + 2 <= u.length) v.setUint16(g, 0, le); } // 清空 GPS
+    if (tag === 0x8825 && !keepGps){                                                // 清空 GPS（連座標數值一起抹掉）
+      const g = t + u32(e+8);
+      if (g + 2 <= u.length){
+        const c = u16(g);
+        for (let j=0; j<c && g+14+j*12 <= u.length; j++){ const q = g+2+j*12, sz = ({3:2,4:4,5:8,9:4,10:8}[u16(q+2)]||1) * u32(q+4); if (sz > 4) u.fill(0, t+u32(q+8), t+u32(q+8)+sz); u.fill(0, q, q+12); }
+        v.setUint16(g, 0, le);
+      }
+    }
+    if (tag === 0x8769 && w){                                                      // PNG：EXIF 尺寸要等於成品，否則部分 Android Chrome 會位移圖片
+      const g = t + u32(e+8), c = g + 2 <= u.length ? u16(g) : 0;
+      for (let j=0; j<c && g+14+j*12 <= u.length; j++){ const q = g+2+j*12, k = u16(q); if (k === 0xA002 || k === 0xA003){ v.setUint16(q+2, 4, le); v.setUint32(q+4, 1, le); v.setUint32(q+8, k === 0xA002 ? w : h, le); } }
+    }
   }
   const nx = ifd0 + 2 + n*12; if (nx + 4 <= u.length) v.setUint32(nx, 0, le);      // 移除舊縮圖
   return u;
 }
-async function withExif(blob, p){
-  if (!S.keepExif || !p.ex || !p.ex.seg || blob.type !== 'image/jpeg') return blob;
+function crc32(u){ let c = -1; for (let i=0; i<u.length; i++){ c ^= u[i]; for (let k=0; k<8; k++) c = (c>>>1) ^ (0xEDB88320 & -(c&1)); } return ~c >>> 0; }
+async function withExif(blob, p, w, h){
+  if (!S.keepExif || !p.ex || !p.ex.seg) return blob;
   try {
     const buf = new Uint8Array(await blob.arrayBuffer());
+    if (blob.type === 'image/png'){ // eXIf 區塊放在 IHDR（固定 33 位元組）之後
+      const tiff = exifForOutput(p.ex.seg, S.keepGps, w, h).subarray(10), ck = new Uint8Array(tiff.length + 12), cv = new DataView(ck.buffer);
+      cv.setUint32(0, tiff.length); ck.set([0x65,0x58,0x49,0x66], 4); ck.set(tiff, 8); cv.setUint32(tiff.length + 8, crc32(ck.subarray(4, tiff.length + 8)));
+      return new Blob([buf.subarray(0,33), ck, buf.subarray(33)], { type:'image/png' });
+    }
     if (buf[0] !== 0xFF || buf[1] !== 0xD8) return blob;
     return new Blob([buf.subarray(0,2), exifForOutput(p.ex.seg, S.keepGps), buf.subarray(2)], { type:'image/jpeg' });
   } catch(e){ return blob; }
@@ -1197,7 +1215,7 @@ function render(){
 }
 
 /* ---------- 介面 ---------- */
-const APP_VER = 'v43';
+const APP_VER = 'v44';
 let tab = 'tpl', logoOpts = false, group = null, infoKey = 'model';
 const IC = d => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const GROUPS = {
@@ -1336,12 +1354,12 @@ function renderPanel(){
         + `<div class="row"><label>陰影</label><span class="spacer"></span><button type="button" class="sw" data-toggle="textShadow" aria-pressed="${S.textShadow!==false}" aria-label="文字陰影"></button></div>`;
       break;
     case 'out': {
-      const multi = photos.length > 1, hasGps = p.ex && p.ex.lat != null, jpg = S.outFmt !== 'png';
+      const multi = photos.length > 1, hasGps = p.ex && p.ex.lat != null;
       h = `<div class="acts"><button type="button" class="btn primary" data-act="dlOne">保存</button><button type="button" class="btn" data-act="share">分享</button>${multi?`<button type="button" class="btn" data-act="dlAll">全部保存（${photos.length}）</button>`:''}${CAN_DIR?`<button type="button" class="btn" data-act="pickDir">資料夾</button>`:''}</div>`
         + `<div class="row"><label for="sizeR">大小</label><input type="range" id="sizeR" min="0" max="${SIZE_STOPS.length-1}" step="1" value="${sizeIdx()}"></div><div class="sizeinfo" id="sizeV">計算中…</div>`
         + `<div class="row"><label>格式</label>` + chips('outFmt', [['jpg','JPG'],['png','PNG']], S.outFmt||'jpg') + `</div>`
-        + (jpg ? `<div class="row"><label>EXIF</label><span class="spacer hint">保留拍攝資訊</span><button type="button" class="sw" data-toggle="keepExif" aria-pressed="${!!S.keepExif}" aria-label="保留拍攝資訊"></button></div>` : '')
-        + (jpg && S.keepExif && hasGps ? `<div class="row"><label>GPS</label><span class="spacer hint">保留拍攝地點座標</span><button type="button" class="sw" data-toggle="keepGps" aria-pressed="${!!S.keepGps}" aria-label="保留 GPS"></button></div>` : '');
+        + (`<div class="row"><label>EXIF</label><span class="spacer hint">保留拍攝資訊</span><button type="button" class="sw" data-toggle="keepExif" aria-pressed="${!!S.keepExif}" aria-label="保留拍攝資訊"></button></div>`)
+        + (S.keepExif && hasGps ? `<div class="row"><label>GPS</label><span class="spacer hint">保留拍攝地點座標</span><button type="button" class="sw" data-toggle="keepGps" aria-pressed="${!!S.keepGps}" aria-label="保留 GPS"></button></div>` : '');
       break; }
   }
   el.innerHTML = h;
@@ -1627,7 +1645,7 @@ async function exportBlob(p){
   let cv = fit(compose(p, sc)), blob = await enc(cv);
   if (!blob){ cv = fit(compose(p, sc*0.6)); blob = await enc(cv); }
   if (!blob) return blob;
-  const out = await withExif(blob, p); out._w = cv.width; out._h = cv.height;
+  const out = await withExif(blob, p, cv.width, cv.height); out._w = cv.width; out._h = cv.height;
   return out;
 }
 const outBase = p => (p.sample ? 'Sample' : p.name) + '_frame';
@@ -1782,7 +1800,7 @@ function helpHTML(){
     <section><h4>小技巧</h4>
       ${row(IC('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'), '復原／重做', '右上的箭頭可以一步一步退回或重做。')}
       ${row(IC('<path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>'), '安裝到主畫面', 'Android 用 Chrome 選單「安裝應用程式」；iPhone 用 Safari 的分享按鈕「加入主畫面」。安裝後可離線使用。')}
-      ${row(IC('<path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'), '保護隱私', '保存時預設會移除 GPS 座標，避免分享照片時透露拍攝地點。')}
+      ${row(IC('<path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'), '保留拍攝資訊', '保存時會保留原始 EXIF 與 GPS 座標。不想在分享時透露拍攝地點，可在「保存」關閉 GPS。')}
     </section>
     <p class="hfoot">參數相框 ${APP_VER}</p>`;
 }
